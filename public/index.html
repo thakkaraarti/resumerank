@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ResumeRank — AI Resume / Job Description Matcher</title>
+<style>
+  :root{--bg:#0d1117;--panel:#161b22;--line:#273040;--text:#e6edf3;--muted:#8b949e;--accent:#4f9cf9;--good:#3fb950;--warn:#d29922;--bad:#f85149}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:15px/1.6 ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  header{padding:38px 24px 26px;text-align:center;border-bottom:1px solid var(--line)}
+  h1{margin:0 0 6px;font-size:28px;letter-spacing:-.4px}
+  header p{margin:0;color:var(--muted)}
+  main{max-width:1060px;margin:0 auto;padding:26px 20px 70px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:780px){.grid{grid-template-columns:1fr}}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+  label{display:block;font-weight:600;margin-bottom:8px;font-size:14px}
+  textarea{width:100%;height:230px;background:#0b0f16;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:12px;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;resize:vertical}
+  textarea:focus{outline:none;border-color:var(--accent)}
+  .row{display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap}
+  button{background:var(--accent);color:#06101f;border:0;border-radius:8px;padding:11px 20px;font-weight:700;cursor:pointer;font-size:15px}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .ghost{background:transparent;color:var(--muted);border:1px solid var(--line);font-weight:500;padding:8px 14px;font-size:13px}
+  #out{margin-top:22px;display:none}
+  .score-wrap{display:flex;gap:22px;align-items:center;flex-wrap:wrap}
+  .ring{--p:0;width:122px;height:122px;border-radius:50%;flex:none;display:grid;place-items:center;
+        background:conic-gradient(var(--ringcol) calc(var(--p)*1%), #222b38 0)}
+  .ring>div{width:96px;height:96px;border-radius:50%;background:var(--panel);display:grid;place-items:center;flex-direction:column}
+  .ring b{font-size:30px;line-height:1}
+  .ring small{color:var(--muted);font-size:11px}
+  .verdict h2{margin:0 0 4px;font-size:20px}
+  .verdict p{margin:0;color:var(--muted);max-width:52ch}
+  .metrics{display:flex;gap:26px;margin:18px 0 4px;flex-wrap:wrap}
+  .metrics div span{display:block;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.6px}
+  .metrics div b{font-size:19px}
+  .tags{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
+  .tag{padding:4px 10px;border-radius:999px;font-size:12.5px;border:1px solid var(--line)}
+  .miss{background:rgba(248,81,73,.12);border-color:rgba(248,81,73,.4);color:#ff9b94}
+  .hit{background:rgba(63,185,80,.11);border-color:rgba(63,185,80,.35);color:#79d98a}
+  .err{color:var(--bad);margin-top:12px}
+  footer{text-align:center;color:var(--muted);font-size:13px;padding:0 20px 40px}
+  a{color:var(--accent)}
+</style>
+</head>
+<body>
+<header>
+  <h1>ResumeRank</h1>
+  <p>Semantic resume ↔ job-description matching with Hugging Face sentence embeddings</p>
+</header>
+
+<main>
+  <div class="grid">
+    <div class="panel">
+      <label for="resume">Your resume</label>
+      <textarea id="resume" placeholder="Paste your resume text here, or upload the PDF below…"></textarea>
+      <div class="row">
+        <input type="file" id="pdf" accept="application/pdf" hidden>
+        <button class="ghost" onclick="document.getElementById('pdf').click()">Upload resume PDF</button>
+        <span id="pdfstatus" style="color:var(--muted);font-size:13px"></span>
+      </div>
+    </div>
+    <div class="panel">
+      <label for="jd">Job description</label>
+      <textarea id="jd" placeholder="Paste the full job posting here…"></textarea>
+      <div class="row"><span style="color:var(--muted);font-size:13px">Tip: include the requirements section — that's what ATS filters read.</span></div>
+    </div>
+  </div>
+
+  <div class="row" style="margin-top:16px">
+    <button id="go">Analyse match</button>
+    <span id="status" style="color:var(--muted);font-size:14px"></span>
+  </div>
+  <div class="err" id="err"></div>
+
+  <section id="out" class="panel" style="margin-top:22px">
+    <div class="score-wrap">
+      <div class="ring" id="ring"><div><b id="score">0</b><small>match</small></div></div>
+      <div class="verdict">
+        <h2 id="label"></h2>
+        <p id="advice"></p>
+      </div>
+    </div>
+    <div class="metrics">
+      <div><span>Semantic fit</span><b id="sem"></b></div>
+      <div><span>Keyword coverage</span><b id="cov"></b></div>
+      <div><span>Model</span><b id="model" style="font-size:13px"></b></div>
+    </div>
+    <h3 style="margin:22px 0 2px;font-size:15px">Missing keywords — add these to your resume</h3>
+    <div class="tags" id="missing"></div>
+    <h3 style="margin:22px 0 2px;font-size:15px">Already matched</h3>
+    <div class="tags" id="matched"></div>
+  </section>
+</main>
+
+<footer>Built by <a href="https://github.com/thakkaraarti" target="_blank" rel="noopener">Aarti Thakkar</a> · Node.js + Hugging Face Inference API · deployed on Render</footer>
+
+<script>
+const $ = id => document.getElementById(id);
+
+$('pdf').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  $('pdfstatus').textContent = 'Reading…';
+  const fd = new FormData();
+  fd.append('file', file);
+  try {
+    const r = await fetch('/api/extract-pdf', { method: 'POST', body: fd });
+    const d = await r.json();
+    if (d.error) throw new Error(d.error);
+    $('resume').value = d.text;
+    $('pdfstatus').textContent = file.name + ' loaded';
+  } catch (err) {
+    $('pdfstatus').textContent = err.message;
+  }
+});
+
+$('go').addEventListener('click', async () => {
+  const resume = $('resume').value, jd = $('jd').value;
+  $('err').textContent = '';
+  $('go').disabled = true;
+  $('status').textContent = 'Embedding both documents… (first run can take ~20s while the model warms up)';
+  try {
+    const r = await fetch('/api/match', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ resume, jd }),
+    });
+    const d = await r.json();
+    if (d.error) throw new Error(d.error);
+    render(d);
+  } catch (err) {
+    $('err').textContent = err.message;
+  } finally {
+    $('go').disabled = false;
+    $('status').textContent = '';
+  }
+});
+
+function render(d) {
+  const col = d.score >= 75 ? 'var(--good)' : d.score >= 55 ? 'var(--warn)' : 'var(--bad)';
+  const ring = $('ring');
+  ring.style.setProperty('--ringcol', col);
+  ring.style.setProperty('--p', d.score);
+  $('score').textContent = d.score;
+  $('score').style.color = col;
+  $('label').textContent = d.label;
+  $('advice').textContent = d.advice;
+  $('sem').textContent = d.semanticSimilarity + '%';
+  $('cov').textContent = d.keywordCoverage + '%';
+  $('model').textContent = d.model;
+  $('missing').innerHTML = d.missingKeywords.map(k => `<span class="tag miss">${k}</span>`).join('') || '<span class="tag hit">Nothing major missing</span>';
+  $('matched').innerHTML = d.matchedKeywords.map(k => `<span class="tag hit">${k}</span>`).join('');
+  $('out').style.display = 'block';
+  $('out').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+</script>
+</body>
+</html>
